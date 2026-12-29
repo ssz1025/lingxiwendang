@@ -1,6 +1,36 @@
 import MarkdownIt from 'markdown-it'
 import hljs from 'highlight.js'
 import { assetUrl, dirname, isExternalUrl, resolvePath } from './utils.js'
+import { parseFrontmatter, slugify } from './markdown-utils.js'
+
+const CALLOUT_TITLES = {
+  note: '笔记',
+  abstract: '摘要',
+  summary: '摘要',
+  info: '信息',
+  todo: '待办',
+  tip: '提示',
+  hint: '提示',
+  important: '重要',
+  success: '成功',
+  check: '完成',
+  done: '完成',
+  question: '问题',
+  help: '帮助',
+  faq: '常见问题',
+  warning: '注意',
+  caution: '注意',
+  attention: '注意',
+  failure: '失败',
+  fail: '失败',
+  missing: '缺失',
+  danger: '危险',
+  error: '错误',
+  bug: '缺陷',
+  example: '示例',
+  quote: '引用',
+  cite: '引用'
+}
 
 function markPlugin(md) {
   md.inline.ruler.before('emphasis', 'mark', (state, silent) => {
@@ -94,6 +124,142 @@ function taskListPlugin(md) {
   })
 }
 
+function calloutPlugin(md) {
+  md.core.ruler.after('inline', 'callouts', (state) => {
+    const tokens = state.tokens
+    for (let i = 0; i < tokens.length; i += 1) {
+      const open = tokens[i]
+      if (open.type !== 'blockquote_open') continue
+      let inlineIndex = -1
+      for (let j = i + 1; j < tokens.length; j += 1) {
+        if (tokens[j].type === 'blockquote_close') break
+        if (tokens[j].type === 'inline') {
+          inlineIndex = j
+          break
+        }
+      }
+      if (inlineIndex === -1) continue
+      const inline = tokens[inlineIndex]
+      const marker = /^\[!([A-Za-z0-9_-]+)\][+-]?(?:[ \t]+([^\n]*))?(?:\n|$)?/.exec(inline.content)
+      if (!marker) continue
+      const type = marker[1].toLowerCase()
+      const title = (marker[2] || '').trim() || CALLOUT_TITLES[type] || marker[1]
+      const tail = inline.content.slice(marker[0].length)
+      inline.content = tail
+      inline.children = []
+      if (tail) state.md.inline.parse(tail, state.md, state.env, inline.children)
+      open.meta = { ...(open.meta || {}), callout: type, calloutTitle: title }
+    }
+  })
+}
+
+function wikiLinkPlugin(md) {
+  md.inline.ruler.before('link', 'wikilink', (state, silent) => {
+    const start = state.pos
+    const src = state.src
+    const isEmbed = src.charCodeAt(start) === 0x21 && src.charCodeAt(start + 1) === 0x5b && src.charCodeAt(start + 2) === 0x5b
+    const bracketPos = isEmbed ? start + 1 : start
+    if (src.charCodeAt(bracketPos) !== 0x5b || src.charCodeAt(bracketPos + 1) !== 0x5b) return false
+    const end = src.indexOf(']]', bracketPos + 2)
+    if (end === -1) return false
+    const inner = src.slice(bracketPos + 2, end)
+    if (!inner || inner.includes('\n') || inner.includes('[')) return false
+    if (!silent) {
+      if (isEmbed) {
+        const token = state.push('wiki_embed', 'span', 0)
+        token.meta = { inner: inner.trim() }
+        token.content = inner.trim()
+      } else {
+        const token = state.push('wiki_link', 'a', 0)
+        const [beforeAlias, ...aliasRest] = inner.split('|')
+        const alias = aliasRest.join('|').trim()
+        const hashIndex = beforeAlias.indexOf('#')
+        const target = (hashIndex === -1 ? beforeAlias : beforeAlias.slice(0, hashIndex)).trim()
+        const heading = hashIndex === -1 ? '' : beforeAlias.slice(hashIndex + 1).trim()
+        token.meta = { target, heading, alias }
+        token.content = alias || (heading ? (target ? `${target} > ${heading}` : heading) : target)
+      }
+    }
+    state.pos = end + 2
+    return true
+  })
+
+  md.renderer.rules.wiki_link = (tokens, idx, _options, env) => {
+    const token = tokens[idx]
+    const { target = '', heading = '', alias = '' } = token.meta || {}
+    const display = alias || (heading ? (target ? `${target} › ${heading}` : heading) : target || '本页')
+    const exists = !target || !env.wikiExists || env.wikiExists(target)
+    const title = `${target || '当前笔记'}${heading ? `#${heading}` : ''}`
+    return `<a href="#" class="wiki-link${exists ? '' : ' unresolved'}" data-wiki-target="${md.utils.escapeHtml(
+      target
+    )}" data-wiki-heading="${md.utils.escapeHtml(heading)}" title="${md.utils.escapeHtml(title)}">${md.utils.escapeHtml(
+      display
+    )}</a>`
+  }
+
+  md.renderer.rules.wiki_embed = (tokens, idx, _options, env) => {
+    const token = tokens[idx]
+    const inner = (token.meta && token.meta.inner) || token.content || ''
+    const [beforeAlias] = inner.split('|')
+    const hashIndex = beforeAlias.indexOf('#')
+    const target = (hashIndex === -1 ? beforeAlias : beforeAlias.slice(0, hashIndex)).trim()
+    const heading = hashIndex === -1 ? '' : beforeAlias.slice(hashIndex + 1).trim()
+    if (/\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i.test(target)) {
+      const resolved =
+        (env.resolveAsset && env.resolveAsset(target)) ||
+        (env.docPath ? assetUrl(resolvePath(dirname(env.docPath), target)) : target)
+      return `<img class="wiki-image" src="${md.utils.escapeHtml(resolved)}" alt="${md.utils.escapeHtml(
+        target
+      )}" loading="lazy">`
+    }
+    return `<span class="wiki-embed" data-wiki-embed="${md.utils.escapeHtml(target)}" data-wiki-heading="${md.utils.escapeHtml(
+      heading
+    )}"><span class="wiki-embed-loading">正在加载嵌入笔记：${md.utils.escapeHtml(target)}…</span></span>`
+  }
+}
+
+function propertiesHtml(data) {
+  const entries = Object.entries(data || {}).filter(([key]) => key)
+  if (!entries.length) return ''
+  const rows = entries
+    .map(([key, value]) => {
+      let content = ''
+      if (Array.isArray(value)) {
+        const isTags = /^tags?$/i.test(key)
+        content = value
+          .map((item) => {
+            const text = String(item)
+            return isTags
+              ? `<button type="button" class="fm-tag" data-filter-tag="${escapeAttr(text)}">#${escapeHtml(text)}</button>`
+              : `<span class="fm-chip">${escapeHtml(text)}</span>`
+          })
+          .join('')
+      } else if (value === null || value === undefined || value === '') {
+        content = '<span class="fm-empty">—</span>'
+      } else if (typeof value === 'boolean') {
+        content = `<span class="fm-chip">${value ? '是' : '否'}</span>`
+      } else {
+        content = `<span class="fm-value">${escapeHtml(String(value))}</span>`
+      }
+      return `<div class="fm-row"><div class="fm-key">${escapeHtml(key)}</div><div class="fm-val">${content}</div></div>`
+    })
+    .join('')
+  return `<div class="frontmatter-card"><div class="fm-head">属性</div><div class="fm-grid">${rows}</div></div>`
+}
+
+function escapeHtml(text) {
+  return String(text)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+function escapeAttr(text) {
+  return escapeHtml(text)
+}
+
 const md = new MarkdownIt({
   html: false,
   linkify: true,
@@ -111,7 +277,18 @@ const md = new MarkdownIt({
   }
 })
 
-md.use(markPlugin).use(taskListPlugin).use(hlBlockPlugin)
+md.use(markPlugin).use(taskListPlugin).use(hlBlockPlugin).use(calloutPlugin).use(wikiLinkPlugin)
+
+md.renderer.rules.blockquote_open = (tokens, idx, options, env, self) => {
+  const token = tokens[idx]
+  if (token.meta && token.meta.callout) {
+    const type = token.meta.callout
+    return `<blockquote class="callout callout-${escapeAttr(type)}"><div class="callout-title"><span class="callout-dot"></span>${escapeHtml(
+      token.meta.calloutTitle || type
+    )}</div>\n`
+  }
+  return self.renderToken(tokens, idx, options)
+}
 
 md.renderer.rules.fence = (tokens, idx) => {
   const token = tokens[idx]
@@ -149,6 +326,22 @@ md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
   return self.renderToken(tokens, idx, options)
 }
 
+md.renderer.rules.heading_open = (tokens, idx, options, env, self) => {
+  const token = tokens[idx]
+  const inline = tokens[idx + 1]
+  const text = inline && inline.content ? inline.content : ''
+  const seen = env.__headingSlugs || (env.__headingSlugs = new Map())
+  const base = slugify(text)
+  const count = seen.get(base) || 0
+  seen.set(base, count + 1)
+  token.attrSet('id', count ? `${base}-${count + 1}` : base)
+  token.attrSet('data-heading', text)
+  if (token.map && token.map.length) {
+    token.attrSet('data-line', String(token.map[0] + 1 + (Number(env.lineOffset) || 0)))
+  }
+  return self.renderToken(tokens, idx, options)
+}
+
 md.renderer.rules.table_open = () => '<div class="table-wrap"><table>'
 md.renderer.rules.table_close = () => '</table></div>'
 
@@ -164,12 +357,19 @@ function toDisplaySrc(src, docPath) {
   return assetUrl(abs)
 }
 
-export function renderMarkdown(content, docPath = '') {
-  return md.render(String(content || ''), { docPath })
+export function renderMarkdown(content, docPath = '', options = {}) {
+  const env = { ...options, docPath }
+  const text = String(content || '')
+  const fm = parseFrontmatter(text)
+  const hasFm = Boolean(fm.raw && Object.keys(fm.data).length)
+  const properties = hasFm && !options.skipProperties ? propertiesHtml(fm.data) : ''
+  env.lineOffset = fm.startLine
+  const html = md.render(fm.body, env)
+  return `${properties}${html}`
 }
 
-export function renderMarkdownTo(element, content, docPath = '') {
-  element.innerHTML = renderMarkdown(content, docPath)
+export function renderMarkdownTo(element, content, docPath = '', options = {}) {
+  element.innerHTML = renderMarkdown(content, docPath, options)
   return element
 }
 

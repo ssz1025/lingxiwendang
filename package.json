@@ -4,6 +4,9 @@
   "version": "1.0.0",
   "description": "本地优先的 Markdown 知识库工具，支持知识库 AI 问答、多端发布与知识库导出",
   "main": "electron/main.cjs",
+  "bin": {
+    "lingxi": "tools/lingxi/bin/lingxi.mjs"
+  },
   "author": "Local",
   "license": "MIT",
   "private": true,
@@ -11,6 +14,8 @@
     "dev": "node scripts/dev.mjs",
     "build": "vite build",
     "start": "npm run build && electron .",
+    "cli": "node tools/lingxi/bin/lingxi.mjs",
+    "test:cli": "node tools/lingxi/test/smoke.mjs",
     "dist": "npm run build && electron-builder",
     "dist:mac": "npm run build && electron-builder --mac",
     "dist:win": "npm run build && electron-builder --win",
@@ -20,6 +25,7 @@
     "archiver": "^7.0.1"
   },
   "devDependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
     "@codemirror/commands": "^6.8.1",
     "@codemirror/lang-markdown": "^6.5.2",
     "@codemirror/language": "^6.11.0",
@@ -45,6 +51,16 @@
       "dist/**/*",
       "electron/**/*",
       "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "tools/lingxi",
+        "to": "lingxi",
+        "filter": [
+          "bin/**/*",
+          "lib/**/*"
+        ]
+      }
     ],
     "asar": true,
     "mac": {

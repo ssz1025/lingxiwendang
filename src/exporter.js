@@ -78,6 +78,85 @@ export async function buildMarkdownBundle(tree, rootName) {
   )}\n`
 }
 
+function plainExcerpt(content, max = 90) {
+  const plain = String(content || '')
+    .replace(/^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/, '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`[^`]*`/g, ' ')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_m, target, alias) => alias || target)
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^\s*[-*+>]\s+/gm, '')
+    .replace(/[*_~`>#]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return plain.length > max ? `${plain.slice(0, max)}…` : plain
+}
+
+/**
+ * 生成供其他 AI 阅读的单文件知识库合集：目录索引 + 阅读说明 + 全部文档内容。
+ */
+export async function buildAiBundle(tree, rootName) {
+  const docs = collectDocs(tree).filter(
+    (doc) => !/^(AI-INDEX|AGENTS)\.md$/i.test(doc.name)
+  )
+  const entries = []
+  for (const doc of docs) {
+    let content = ''
+    try {
+      const file = await window.api.readFile(doc.path)
+      content = file.content || ''
+    } catch {
+      continue
+    }
+    entries.push({
+      ...doc,
+      relPath: [...doc.folders, doc.name].join('/'),
+      content,
+      excerpt: plainExcerpt(content)
+    })
+  }
+
+  const groups = new Map()
+  for (const entry of entries) {
+    const folder = entry.folders.length ? entry.folders.join(' / ') : '根目录'
+    if (!groups.has(folder)) groups.set(folder, [])
+    groups.get(folder).push(entry)
+  }
+  const toc = [...groups.entries()]
+    .map(
+      ([folder, items]) =>
+        `### ${folder}\n\n${items
+          .map(
+            (item) =>
+              `- **${item.title}** — \`${item.relPath}\`${item.excerpt ? `\n  - ${item.excerpt}` : ''}`
+          )
+          .join('\n')}`
+    )
+    .join('\n\n')
+  const sections = entries.map(
+    (entry) => `## ${entry.title}\n\n> 路径：\`${entry.relPath}\`\n\n${entry.content.trim()}`
+  )
+
+  return `# ${rootName} · 知识库 AI 阅读包
+
+> 这是一份个人知识库的完整 Markdown 合集，供其他 AI 阅读、检索和引用。
+> 建议先阅读「目录索引」，再根据问题定位具体文档；引用时请标注文档标题与路径。
+> 导出时间：${new Date().toLocaleString('zh-CN')} · 共 ${entries.length} 篇文档
+
+## 目录索引
+
+${toc || '（暂无文档）'}
+
+---
+
+# 文档内容
+
+${sections.join('\n\n---\n\n')}
+`
+}
+
 export async function buildHtmlBundle(tree, rootName) {
   const docs = collectDocs(tree)
   const sections = []
@@ -229,6 +308,28 @@ main { max-width: 860px; margin: 0 auto; }
 .markdown-body th:last-child, .markdown-body td:last-child { border-right: none; }
 .markdown-body mark { background: #ffe9a3; padding: 0 2px; border-radius: 3px; }
 .markdown-body img { max-width: 100%; border-radius: 8px; }
+.markdown-body .frontmatter-card { margin: 0 0 1.2em; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-sub); overflow: hidden; }
+.markdown-body .fm-head { padding: 7px 12px; border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 600; color: var(--text-3); letter-spacing: 0.3px; }
+.markdown-body .fm-row { display: grid; grid-template-columns: 110px 1fr; gap: 10px; padding: 6px 12px; border-bottom: 1px solid var(--border); font-size: 13px; }
+.markdown-body .fm-row:last-child { border-bottom: none; }
+.markdown-body .fm-key { color: var(--text-3); }
+.markdown-body .fm-val { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.markdown-body .fm-chip { padding: 1px 7px; border-radius: 5px; background: #fff; border: 1px solid var(--border); font-size: 12px; }
+.markdown-body .fm-tag { padding: 1px 8px; border-radius: 999px; background: rgba(10, 159, 109, 0.09); border: 1px solid rgba(10, 159, 109, 0.3); color: var(--accent); font-size: 12px; }
+.markdown-body a.wiki-link { color: var(--accent); background: rgba(10, 159, 109, 0.08); padding: 1px 4px; border-radius: 4px; text-decoration: none; }
+.markdown-body a.wiki-link.unresolved { color: var(--text-3); background: var(--bg-sub); border-bottom: 1px dashed var(--text-3); }
+.markdown-body .wiki-embed { display: block; margin: 0 0 1.1em; padding: 10px 14px; border: 1px solid var(--border); border-left: 3px solid rgba(10, 159, 109, 0.4); border-radius: 10px; background: var(--bg-sub); font-size: 12px; color: var(--text-3); }
+.markdown-body blockquote.callout { --callout-color: #3b82f6; border: 1px solid var(--border); border-left: 3px solid var(--callout-color); border-radius: 9px; background: var(--bg-sub); color: var(--text); padding: 10px 14px; margin: 0 0 1.15em; }
+.markdown-body blockquote.callout > :last-child { margin-bottom: 0; }
+.markdown-body .callout-title { display: flex; align-items: center; gap: 7px; margin-bottom: 5px; font-size: 13px; font-weight: 600; color: var(--callout-color); }
+.markdown-body .callout-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--callout-color); }
+.markdown-body blockquote.callout-note, .markdown-body blockquote.callout-info { --callout-color: #3b82f6; }
+.markdown-body blockquote.callout-abstract, .markdown-body blockquote.callout-summary, .markdown-body blockquote.callout-tip, .markdown-body blockquote.callout-hint, .markdown-body blockquote.callout-important { --callout-color: #0a9f6d; }
+.markdown-body blockquote.callout-todo { --callout-color: #0ea5e9; }
+.markdown-body blockquote.callout-success, .markdown-body blockquote.callout-check, .markdown-body blockquote.callout-done { --callout-color: #16a34a; }
+.markdown-body blockquote.callout-question, .markdown-body blockquote.callout-help, .markdown-body blockquote.callout-faq, .markdown-body blockquote.callout-warning, .markdown-body blockquote.callout-caution, .markdown-body blockquote.callout-attention { --callout-color: #d97706; }
+.markdown-body blockquote.callout-failure, .markdown-body blockquote.callout-fail, .markdown-body blockquote.callout-missing, .markdown-body blockquote.callout-danger, .markdown-body blockquote.callout-error, .markdown-body blockquote.callout-bug { --callout-color: #dc2626; }
+.markdown-body blockquote.callout-example, .markdown-body blockquote.callout-quote, .markdown-body blockquote.callout-cite { --callout-color: #8b5cf6; }
 .markdown-body hr { border: none; border-top: 1px solid var(--border); margin: 1.7em 0; }
 .hljs-comment, .hljs-quote { color: #9aa0aa; font-style: italic; }
 .hljs-keyword, .hljs-selector-tag, .hljs-built_in, .hljs-operator { color: #a626a4; }

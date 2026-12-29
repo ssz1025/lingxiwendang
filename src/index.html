@@ -26,7 +26,7 @@
           </div>
           <div class="search-box">
             <span data-icon="search" class="search-icon"></span>
-            <input id="searchInput" type="text" placeholder="搜索文档或内容" autocomplete="off" spellcheck="false" />
+            <input id="searchInput" type="text" placeholder="搜索：关键词 / tag:标签 / file:标题" autocomplete="off" spellcheck="false" />
             <button class="search-clear hidden" id="searchClear" title="清空">
               <span data-icon="close"></span>
             </button>
@@ -44,6 +44,14 @@
           <button class="icon-btn" id="btnRefresh" title="刷新目录">
             <span data-icon="refresh"></span>
           </button>
+          <button class="icon-btn" id="btnGraph" title="关系图谱 (⌘G)">
+            <span data-icon="network"></span>
+          </button>
+        </div>
+
+        <div class="side-tabs" id="sideTabs">
+          <button class="side-tab active" data-side-tab="files">文件</button>
+          <button class="side-tab" data-side-tab="tags"><span data-icon="tag"></span>标签 <span class="side-tab-count" id="sideTagCount"></span></button>
         </div>
 
         <div class="kb-side">
@@ -54,7 +62,7 @@
           <div class="kb-side-list" id="kbSideList"></div>
         </div>
 
-        <div class="tree-scroll">
+        <div class="tree-scroll" id="treeScroll">
           <div class="search-panel hidden" id="searchPanel">
             <div class="search-panel-head">
               <span>全文搜索结果</span>
@@ -70,10 +78,16 @@
           </div>
         </div>
 
+        <div class="tags-panel hidden" id="tagsPanel"></div>
+
         <div class="sidebar-foot">
           <button class="foot-btn" id="btnSettings">
             <span data-icon="settings"></span>
             <span>设置</span>
+          </button>
+          <button class="foot-btn" id="btnBridge">
+            <span data-icon="plug"></span>
+            <span>IDE 接入</span>
           </button>
           <button class="foot-btn" id="btnOpenRoot">
             <span data-icon="folder-open"></span>
@@ -102,6 +116,9 @@
             </button>
             <button class="icon-btn" id="btnHighlight" title="高亮块 (⌘⌥B)">
               <span data-icon="highlight"></span>
+            </button>
+            <button class="icon-btn" id="btnInfo" title="大纲 / 双向链接 (⌘⇧I)">
+              <span data-icon="panel-right"></span>
             </button>
             <button class="icon-btn" id="btnAi" title="AI 助手">
               <span data-icon="sparkles"></span>
@@ -144,6 +161,9 @@
                   <button class="ghost-btn" id="indexNewFolder">
                     <span data-icon="folder-plus"></span><span>新建文件夹</span>
                   </button>
+                  <button class="ghost-btn" id="indexStructure">
+                    <span data-icon="folder"></span><span>推荐目录</span>
+                  </button>
                   <button class="icon-btn" id="indexOpenFolder" title="在文件管理器中打开">
                     <span data-icon="folder-open"></span>
                   </button>
@@ -181,9 +201,14 @@
                   <h1>知识库</h1>
                   <p class="index-path" id="kbListMeta">全部本地知识库</p>
                 </div>
-                <button class="primary-btn" id="kbAdd">
-                  <span data-icon="folder-plus"></span><span>添加知识库</span>
-                </button>
+                <div class="kb-head-actions">
+                  <button class="ghost-btn" id="kbAi">
+                    <span data-icon="sparkles"></span><span>AI 对话</span>
+                  </button>
+                  <button class="primary-btn" id="kbAdd">
+                    <span data-icon="folder-plus"></span><span>添加知识库</span>
+                  </button>
+                </div>
               </div>
 
               <div class="index-section">
@@ -196,6 +221,21 @@
             </div>
           </div>
         </div>
+
+        <aside class="info-panel hidden" id="infoPanel">
+          <div class="info-head">
+            <div class="info-tabs" id="infoTabs">
+              <button class="info-tab active" data-info-tab="outline">大纲</button>
+              <button class="info-tab" data-info-tab="backlinks">反链 <span class="info-count" id="infoBacklinkCount"></span></button>
+              <button class="info-tab" data-info-tab="links">出链</button>
+              <button class="info-tab" data-info-tab="props">属性</button>
+            </div>
+            <button class="icon-btn" id="btnInfoClose" title="关闭面板">
+              <span data-icon="close"></span>
+            </button>
+          </div>
+          <div class="info-body" id="infoBody"></div>
+        </aside>
 
         <footer class="statusbar">
           <div class="status-left">
@@ -234,6 +274,15 @@
           </label>
           <span class="ai-kb-status" id="aiKbStatus"></span>
         </div>
+        <div class="ai-summary-row">
+          <label class="ai-kb-toggle">
+            <input type="checkbox" id="aiAutoSummary" checked />
+            <span>自动总结存入知识库</span>
+          </label>
+          <button class="ghost-btn small" id="btnAiSummary" title="总结当前对话并存入知识库">
+            <span data-icon="sparkles"></span><span>总结存入</span>
+          </button>
+        </div>
         <div class="ai-quick" id="aiQuick"></div>
         <div class="ai-messages" id="aiMessages"></div>
         <div class="ai-input-wrap">
@@ -251,6 +300,18 @@
     <div id="modalRoot"></div>
     <div id="contextMenu" class="context-menu hidden"></div>
     <div id="toast" class="toast hidden"></div>
+
+    <div id="quickSwitcher" class="quick-switcher hidden">
+      <div class="quick-box">
+        <div class="quick-input-row">
+          <span data-icon="search"></span>
+          <input id="quickInput" type="text" placeholder="输入标题、路径或别名快速跳转…" autocomplete="off" spellcheck="false" />
+          <kbd>Esc</kbd>
+        </div>
+        <div id="quickList" class="quick-list"></div>
+        <div class="quick-foot"><span>↑ ↓ 选择</span><span>Enter 打开</span><span>⌘ / Ctrl + P</span></div>
+      </div>
+    </div>
 
     <script type="module" src="./app.js"></script>
   </body>

@@ -1,4 +1,5 @@
 import { basicSetup } from 'codemirror'
+import { autocompletion } from '@codemirror/autocomplete'
 import { EditorState, Prec } from '@codemirror/state'
 import { Decoration, EditorView, ViewPlugin, keymap, placeholder } from '@codemirror/view'
 import { indentWithTab } from '@codemirror/commands'
@@ -153,6 +154,27 @@ function extractImageSrc(html) {
   }
 }
 
+function wikiCompletion(getTargets) {
+  return (context) => {
+    if (!getTargets) return null
+    const match = context.matchBefore(/(?:!?)\[\[([^\[\]\n|#]*)$/)
+    if (!match) return null
+    const prefix = match.text.startsWith('!') ? 3 : 2
+    const targets = getTargets() || []
+    const options = targets.slice(0, 60).map((item) => ({
+      label: item.title,
+      detail: item.folder || '根目录',
+      type: 'text',
+      apply: `${item.title}]]`
+    }))
+    return {
+      from: match.from + prefix,
+      options,
+      validFor: /^[^\[\]\n|#]*$/
+    }
+  }
+}
+
 export function createEditor({
   parent,
   onChange,
@@ -161,12 +183,14 @@ export function createEditor({
   onDropImage,
   onSave,
   onFormat,
-  onTogglePreview
+  onTogglePreview,
+  getWikiTargets
 }) {
   let muted = false
 
   const extensions = [
     basicSetup,
+    autocompletion({ override: [wikiCompletion(getWikiTargets)] }),
     markdown({ base: markdownLanguage, codeLanguages: languages }),
     EditorView.lineWrapping,
     editorTheme,

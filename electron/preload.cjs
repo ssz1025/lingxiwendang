@@ -11,8 +11,16 @@ contextBridge.exposeInMainWorld('api', {
   removeKb: (kbPath) => ipcRenderer.invoke('kb:remove', kbPath),
 
   getTree: () => ipcRenderer.invoke('kb:tree'),
-  search: (query) => ipcRenderer.invoke('kb:search', query),
+  getIndex: () => ipcRenderer.invoke('kb:index'),
+  search: (query, options) => ipcRenderer.invoke('kb:search', query, options),
   retrieve: (query, options) => ipcRenderer.invoke('kb:retrieve', query, options),
+  openDaily: (date) => ipcRenderer.invoke('daily:open', date),
+
+  bridgeInfo: () => ipcRenderer.invoke('bridge:info'),
+  bridgeInitAgents: () => ipcRenderer.invoke('bridge:initAgents'),
+  bridgeTest: () => ipcRenderer.invoke('bridge:test'),
+  initStructure: () => ipcRenderer.invoke('kb:initStructure'),
+  writeAiIndex: () => ipcRenderer.invoke('kb:writeAiIndex'),
 
   readFile: (filePath) => ipcRenderer.invoke('file:read', filePath),
   writeFile: (filePath, content) => ipcRenderer.invoke('file:write', { filePath, content }),
